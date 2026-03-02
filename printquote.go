@@ -122,10 +122,9 @@ func (q *Quoter) Estimate(r io.ReadSeeker) (QuoteResult, error) {
 
 		pageSize := q.IdentifyPageSize(wPts, hPts)
 
-		prices, ok := q.Config.PricesPerPage[pageSize.Name]
+		_, ok := q.Config.PricesPerPage[pageSize.Name]
 		if !ok {
-			prices, ok = q.Config.PricesPerPage["Fallback"]
-			if !ok {
+			if _, hasFallback := q.Config.PricesPerPage["Fallback"]; !hasFallback {
 				return QuoteResult{}, fmt.Errorf("no price configured for page size %q and no \"Fallback\" entry found in PricesPerPage", pageSize.Name)
 			}
 		}
@@ -142,15 +141,24 @@ func (q *Quoter) Estimate(r io.ReadSeeker) (QuoteResult, error) {
 		entry := result.Pages[pageSize.Name]
 		if colorRatio == 0 {
 			entry.BW++
-			result.TotalPrice += prices.BW
 		} else if colorRatio > q.Config.FullColorThreshold {
 			entry.FullColor++
-			result.TotalPrice += prices.FullColor
 		} else {
 			entry.Color++
-			result.TotalPrice += prices.Color
 		}
 		result.Pages[pageSize.Name] = entry
+	}
+
+	// Compute total price via multiplication to avoid floating-point drift
+	// from repeated addition (e.g. 0.05 added 290 times ≠ 0.05*290 exactly).
+	for sizeName, qty := range result.Pages {
+		prices, ok := q.Config.PricesPerPage[sizeName]
+		if !ok {
+			prices = q.Config.PricesPerPage["Fallback"]
+		}
+		result.TotalPrice += float64(qty.BW)*prices.BW +
+			float64(qty.Color)*prices.Color +
+			float64(qty.FullColor)*prices.FullColor
 	}
 
 	return result, nil
