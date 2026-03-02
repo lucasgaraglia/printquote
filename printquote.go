@@ -5,6 +5,7 @@ import (
 	"image"
 	"io"
 	"math"
+	"sync"
 
 	"github.com/gen2brain/go-fitz"
 )
@@ -14,12 +15,14 @@ const (
 	PS_TO_MM_CONVERSION_FACTOR = 0.352778
 )
 
+// StandardSize represents a standard paper size.
 type StandardSize struct {
 	Name     string
 	WidthMm  float64
 	HeightMm float64
 }
 
+// paperStandards holds the standard paper sizes.
 var paperStandards = []StandardSize{
 	{"A0", 841, 1189},
 	{"A1", 594, 841},
@@ -34,10 +37,12 @@ var paperStandards = []StandardSize{
 	{"Tabloid", 279.4, 431.8},
 }
 
+// GetPaperStandards returns the list of standard paper sizes.
 func GetPaperStandards() []StandardSize {
 	return paperStandards
 }
 
+// GetPaperStandard returns the paper size with the given name.
 func GetPaperStandard(name string) StandardSize {
 	for _, std := range paperStandards {
 		if std.Name == name {
@@ -47,10 +52,12 @@ func GetPaperStandard(name string) StandardSize {
 	return StandardSize{}
 }
 
+// AddPaperStandard adds a new paper size to the list.
 func AddPaperStandard(name string, widthMm float64, heightMm float64) {
 	paperStandards = append(paperStandards, StandardSize{Name: name, WidthMm: widthMm, HeightMm: heightMm})
 }
 
+// RemovePaperStandard removes a paper size from the list.
 func RemovePaperStandard(name string) {
 	for i, std := range paperStandards {
 		if std.Name == name {
@@ -62,17 +69,19 @@ func RemovePaperStandard(name string) {
 
 // QuoteConfig holds the price per page type
 type QuoteConfig struct {
-	PricesPerPage      map[string]SizePrices // Key is "A4", "Legal", etc. Make sure to add a "Fallback" key for unknown sizes; otherwise, unknown sizes will be unsupported and will return an error
-	FullColorThreshold float64               // Percentage of color pixels to consider the page "Full color" (e.g., 0.25 for 25%)
+	PricesPerPage      map[string]SizePricesByColor // Key is "A4", "Legal", etc. Make sure to add a "Fallback" key for unknown sizes; otherwise, unknown sizes will be unsupported and will return an error
+	FullColorThreshold float64                      // Percentage of color pixels to consider the page "Full color" (e.g., 0.25 for 25%)
 }
 
-type SizePrices struct {
+// SizePricesByColor holds the price per color category
+type SizePricesByColor struct {
 	BW        float64
 	Color     float64
 	FullColor float64
 }
 
-type SizeQuantity struct {
+// SizeQuantitiesByColor holds the quantity per color category
+type SizeQuantitiesByColor struct {
 	BW        int
 	Color     int
 	FullColor int
@@ -80,7 +89,7 @@ type SizeQuantity struct {
 
 // QuoteResult holds the result of the quote
 type QuoteResult struct {
-	Pages      map[string]SizeQuantity // Key is "A4", "Legal", etc.
+	Pages      map[string]SizeQuantitiesByColor // Key is "A4", "Legal", etc.
 	TotalPrice float64
 }
 
@@ -89,12 +98,30 @@ type Quoter struct {
 	Config QuoteConfig
 }
 
+// NewQuoter creates a new Quoter with the given configuration
 func NewQuoter(config QuoteConfig) *Quoter {
 	return &Quoter{Config: config}
 }
 
-// Estimate receives any Go file-like object or bytes and returns the quote
+// Estimate receives any Go file-like object or bytes and returns the quote.
+// It is equivalent to EstimateWithWorkers(r, 1).
 func (q *Quoter) Estimate(r io.ReadSeeker) (QuoteResult, error) {
+	return q.EstimateWithWorkers(r, 1)
+}
+
+// pageResult carries the outcome of processing a single page.
+type pageResult struct {
+	sizeName string
+	kind     string // "bw", "color", or "fullcolor"
+	err      error
+}
+
+// EstimateWithWorkers is like Estimate but renders pages concurrently using
+// the given number of workers. Use workers > 1 to speed up large documents.
+func (q *Quoter) EstimateWithWorkers(r io.ReadSeeker, workers int) (QuoteResult, error) {
+	if workers < 1 {
+		workers = 1
+	}
 
 	data, err := io.ReadAll(r)
 	if err != nil {
@@ -107,46 +134,103 @@ func (q *Quoter) Estimate(r io.ReadSeeker) (QuoteResult, error) {
 	}
 	defer doc.Close()
 
-	result := QuoteResult{Pages: make(map[string]SizeQuantity)}
+	numPages := doc.NumPage()
+	results := make(chan pageResult, numPages)
 
-	for n := 0; n < doc.NumPage(); n++ {
-
-		// Identify page size
-
+	// Validate all pages have a known/fallback price before spawning workers.
+	for n := 0; n < numPages; n++ {
 		rect, err := doc.Bound(n)
 		if err != nil {
 			return QuoteResult{}, fmt.Errorf("failed to get page %d bounds: %w", n, err)
 		}
-		wPts := float64(rect.Dx())
-		hPts := float64(rect.Dy())
-
-		pageSize := q.IdentifyPageSize(wPts, hPts)
-
-		_, ok := q.Config.PricesPerPage[pageSize.Name]
-		if !ok {
+		pageSize := q.IdentifyPageSize(float64(rect.Dx()), float64(rect.Dy()))
+		if _, ok := q.Config.PricesPerPage[pageSize.Name]; !ok {
 			if _, hasFallback := q.Config.PricesPerPage["Fallback"]; !hasFallback {
 				return QuoteResult{}, fmt.Errorf("no price configured for page size %q and no \"Fallback\" entry found in PricesPerPage", pageSize.Name)
 			}
 		}
+	}
 
-		// Analyze color ratio
+	// Distribute pages evenly across workers.
+	// Each worker opens its own fitz.Document from the shared data bytes so
+	// it gets an independent MuPDF context — no shared internal mutex, true
+	// parallelism.
+	var wg sync.WaitGroup
+	chunkSize := (numPages + workers - 1) / workers
 
-		img, err := doc.Image(n)
-		if err != nil {
-			return QuoteResult{}, fmt.Errorf("failed to get image from page %d: %w", n, err)
+	for w := 0; w < workers; w++ {
+		start := w * chunkSize
+		if start >= numPages {
+			break
+		}
+		end := start + chunkSize
+		if end > numPages {
+			end = numPages
 		}
 
-		colorRatio := calculateColorRatio(img)
+		wg.Add(1)
+		go func(from, to int) {
+			defer wg.Done()
 
-		entry := result.Pages[pageSize.Name]
-		if colorRatio == 0 {
+			// Independent document → independent MuPDF context.
+			wdoc, err := fitz.NewFromMemory(data)
+			if err != nil {
+				results <- pageResult{err: fmt.Errorf("worker failed to open document: %w", err)}
+				return
+			}
+			defer wdoc.Close()
+
+			for n := from; n < to; n++ {
+				rect, err := wdoc.Bound(n)
+				if err != nil {
+					results <- pageResult{err: fmt.Errorf("failed to get page %d bounds: %w", n, err)}
+					return
+				}
+				pageSize := q.IdentifyPageSize(float64(rect.Dx()), float64(rect.Dy()))
+
+				img, err := wdoc.Image(n)
+				if err != nil {
+					results <- pageResult{err: fmt.Errorf("failed to get image from page %d: %w", n, err)}
+					return
+				}
+
+				colorRatio := calculateColorRatio(img)
+				var kind string
+				switch {
+				case colorRatio == 0:
+					kind = "bw"
+				case colorRatio > q.Config.FullColorThreshold:
+					kind = "fullcolor"
+				default:
+					kind = "color"
+				}
+				results <- pageResult{sizeName: pageSize.Name, kind: kind}
+			}
+		}(start, end)
+	}
+
+	// Close results channel once all workers finish.
+	go func() {
+		wg.Wait()
+		close(results)
+	}()
+
+	// Collect results.
+	result := QuoteResult{Pages: make(map[string]SizeQuantitiesByColor)}
+	for pr := range results {
+		if pr.err != nil {
+			return QuoteResult{}, pr.err
+		}
+		entry := result.Pages[pr.sizeName]
+		switch pr.kind {
+		case "bw":
 			entry.BW++
-		} else if colorRatio > q.Config.FullColorThreshold {
+		case "fullcolor":
 			entry.FullColor++
-		} else {
+		default:
 			entry.Color++
 		}
-		result.Pages[pageSize.Name] = entry
+		result.Pages[pr.sizeName] = entry
 	}
 
 	// Compute total price via multiplication to avoid floating-point drift

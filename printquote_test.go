@@ -333,7 +333,7 @@ func TestEstimate_BW_PDF(t *testing.T) {
 	defer f.Close()
 
 	quoter := NewQuoter(QuoteConfig{
-		PricesPerPage: map[string]SizePrices{
+		PricesPerPage: map[string]SizePricesByColor{
 			"A4":       {BW: 0.05, Color: 0.15, FullColor: 0.30},
 			"A3":       {BW: 0.10, Color: 0.25, FullColor: 0.50},
 			"Letter":   {BW: 0.05, Color: 0.15, FullColor: 0.30},
@@ -349,7 +349,7 @@ func TestEstimate_BW_PDF(t *testing.T) {
 	}
 
 	expected := QuoteResult{
-		Pages: map[string]SizeQuantity{
+		Pages: map[string]SizeQuantitiesByColor{
 			"A4": {BW: 290, Color: 0, FullColor: 0},
 		},
 		TotalPrice: 0.05 * 290,
@@ -368,7 +368,7 @@ func TestEstimate_BW_Color_FullColor_PDF(t *testing.T) {
 	defer f.Close()
 
 	quoter := NewQuoter(QuoteConfig{
-		PricesPerPage: map[string]SizePrices{
+		PricesPerPage: map[string]SizePricesByColor{
 			"A4":       {BW: 0.05, Color: 0.15, FullColor: 0.30},
 			"A3":       {BW: 0.10, Color: 0.25, FullColor: 0.50},
 			"Letter":   {BW: 0.05, Color: 0.15, FullColor: 0.32},
@@ -384,7 +384,77 @@ func TestEstimate_BW_Color_FullColor_PDF(t *testing.T) {
 	}
 
 	expected := QuoteResult{
-		Pages: map[string]SizeQuantity{
+		Pages: map[string]SizeQuantitiesByColor{
+			"Letter": {BW: 46, Color: 81, FullColor: 3},
+		},
+		TotalPrice: 0.05*46 + 0.15*81 + 0.32*3,
+	}
+
+	if !reflect.DeepEqual(result, expected) {
+		t.Errorf("expected %v, got %v", expected, result)
+	}
+}
+
+func TestEstimateWithWorkers_BW_PDF(t *testing.T) {
+	f, err := os.Open("test_files/C_Programming.pdf")
+	if err != nil {
+		log.Fatalf("failed to open PDF: %v", err)
+	}
+	defer f.Close()
+
+	quoter := NewQuoter(QuoteConfig{
+		PricesPerPage: map[string]SizePricesByColor{
+			"A4":       {BW: 0.05, Color: 0.15, FullColor: 0.30},
+			"A3":       {BW: 0.10, Color: 0.25, FullColor: 0.50},
+			"Letter":   {BW: 0.05, Color: 0.15, FullColor: 0.30},
+			"Legal":    {BW: 0.07, Color: 0.18, FullColor: 0.35},
+			"Fallback": {BW: 0.08, Color: 0.20, FullColor: 0.40},
+		},
+		FullColorThreshold: 0.25,
+	})
+
+	result, err := quoter.EstimateWithWorkers(f, 30)
+	if err != nil {
+		log.Fatalf("estimation failed: %v", err)
+	}
+
+	expected := QuoteResult{
+		Pages: map[string]SizeQuantitiesByColor{
+			"A4": {BW: 290, Color: 0, FullColor: 0},
+		},
+		TotalPrice: 0.05 * 290,
+	}
+
+	if !reflect.DeepEqual(result, expected) {
+		t.Errorf("expected %v, got %v", expected, result)
+	}
+}
+
+func TestEstimateWithWorkers_BW_Color_FullColor_PDF(t *testing.T) {
+	f, err := os.Open("test_files/Pragmatic_systemd.pdf")
+	if err != nil {
+		log.Fatalf("failed to open PDF: %v", err)
+	}
+	defer f.Close()
+
+	quoter := NewQuoter(QuoteConfig{
+		PricesPerPage: map[string]SizePricesByColor{
+			"A4":       {BW: 0.05, Color: 0.15, FullColor: 0.30},
+			"A3":       {BW: 0.10, Color: 0.25, FullColor: 0.50},
+			"Letter":   {BW: 0.05, Color: 0.15, FullColor: 0.32},
+			"Legal":    {BW: 0.07, Color: 0.18, FullColor: 0.35},
+			"Fallback": {BW: 0.08, Color: 0.20, FullColor: 0.40},
+		},
+		FullColorThreshold: 0.25,
+	})
+
+	result, err := quoter.EstimateWithWorkers(f, 30)
+	if err != nil {
+		log.Fatalf("estimation failed: %v", err)
+	}
+
+	expected := QuoteResult{
+		Pages: map[string]SizeQuantitiesByColor{
 			"Letter": {BW: 46, Color: 81, FullColor: 3},
 		},
 		TotalPrice: 0.05*46 + 0.15*81 + 0.32*3,
