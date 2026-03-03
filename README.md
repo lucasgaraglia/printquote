@@ -1,6 +1,6 @@
 # printquote
 
-`printquote` is a Go library designed to automate printing cost estimation. It analyzes documents page-by-page to detect dimensions (A4, Letter, Legal, etc.) and color coverage (Grayscale vs. Spot Color vs. Full Color).
+`printquote` is a Go library designed to automate printing cost or price estimation. It analyzes documents page-by-page to detect dimensions (A4, Letter, Legal, etc.) and color coverage (Grayscale vs. Spot Color vs. Full Color).
 
 ## Notes
 
