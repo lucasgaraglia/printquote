@@ -395,7 +395,7 @@ func TestEstimate_BW_Color_FullColor_PDF(t *testing.T) {
 	}
 }
 
-func TestEstimateWithWorkers_BW_PDF(t *testing.T) {
+func TestEstimateWithWorkers_BW_DoubleSided_PDF(t *testing.T) {
 	f, err := os.Open("test_files/C_Programming.pdf")
 	if err != nil {
 		log.Fatalf("failed to open PDF: %v", err)
@@ -404,13 +404,14 @@ func TestEstimateWithWorkers_BW_PDF(t *testing.T) {
 
 	quoter := NewQuoter(QuoteConfig{
 		PricesPerPage: map[string]SizePricesByColor{
-			"A4":       {BW: 0.05, Color: 0.15, FullColor: 0.30},
-			"A3":       {BW: 0.10, Color: 0.25, FullColor: 0.50},
-			"Letter":   {BW: 0.05, Color: 0.15, FullColor: 0.30},
-			"Legal":    {BW: 0.07, Color: 0.18, FullColor: 0.35},
-			"Fallback": {BW: 0.08, Color: 0.20, FullColor: 0.40},
+			"A4":       {BW: 0.05, Color: 0.15, FullColor: 0.30, PaperSheet: 0.05},
+			"A3":       {BW: 0.10, Color: 0.25, FullColor: 0.50, PaperSheet: 0.10},
+			"Letter":   {BW: 0.05, Color: 0.15, FullColor: 0.30, PaperSheet: 0.05},
+			"Legal":    {BW: 0.07, Color: 0.18, FullColor: 0.35, PaperSheet: 0.07},
+			"Fallback": {BW: 0.08, Color: 0.20, FullColor: 0.40, PaperSheet: 0.08},
 		},
 		FullColorThreshold: 0.25,
+		IsDoubleSided:      true,
 	})
 
 	result, err := quoter.EstimateWithWorkers(f, 30)
@@ -422,7 +423,8 @@ func TestEstimateWithWorkers_BW_PDF(t *testing.T) {
 		Pages: map[string]SizeQuantitiesByColor{
 			"A4": {BW: 290, Color: 0, FullColor: 0},
 		},
-		TotalPrice: 0.05 * 290,
+		IsDoubleSided: true,
+		TotalPrice:    0.05*290 + 0.05*((290+1)/2),
 	}
 
 	if !reflect.DeepEqual(result, expected) {
@@ -439,13 +441,14 @@ func TestEstimateWithWorkers_BW_Color_FullColor_PDF(t *testing.T) {
 
 	quoter := NewQuoter(QuoteConfig{
 		PricesPerPage: map[string]SizePricesByColor{
-			"A4":       {BW: 0.05, Color: 0.15, FullColor: 0.30},
-			"A3":       {BW: 0.10, Color: 0.25, FullColor: 0.50},
-			"Letter":   {BW: 0.05, Color: 0.15, FullColor: 0.32},
-			"Legal":    {BW: 0.07, Color: 0.18, FullColor: 0.35},
-			"Fallback": {BW: 0.08, Color: 0.20, FullColor: 0.40},
+			"A4":       {BW: 0.05, Color: 0.15, FullColor: 0.30, PaperSheet: 0.05},
+			"A3":       {BW: 0.10, Color: 0.25, FullColor: 0.50, PaperSheet: 0.10},
+			"Letter":   {BW: 0.05, Color: 0.15, FullColor: 0.32, PaperSheet: 0.05},
+			"Legal":    {BW: 0.07, Color: 0.18, FullColor: 0.35, PaperSheet: 0.07},
+			"Fallback": {BW: 0.08, Color: 0.20, FullColor: 0.40, PaperSheet: 0.08},
 		},
 		FullColorThreshold: 0.25,
+		IsDoubleSided:      false,
 	})
 
 	result, err := quoter.EstimateWithWorkers(f, 30)
@@ -457,7 +460,7 @@ func TestEstimateWithWorkers_BW_Color_FullColor_PDF(t *testing.T) {
 		Pages: map[string]SizeQuantitiesByColor{
 			"Letter": {BW: 46, Color: 81, FullColor: 3},
 		},
-		TotalPrice: 0.05*46 + 0.15*81 + 0.32*3,
+		TotalPrice: 0.05*46 + 0.15*81 + 0.32*3 + 0.05*(46+81+3),
 	}
 
 	if !reflect.DeepEqual(result, expected) {

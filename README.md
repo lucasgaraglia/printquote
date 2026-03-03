@@ -46,13 +46,11 @@ func main() {
 
 	quoter := printquote.NewQuoter(printquote.QuoteConfig{
 		PricesPerPage: map[string]printquote.SizePricesByColor{
-			"A4":       {BW: 0.05, Color: 0.15, FullColor: 0.30},
-			"A3":       {BW: 0.10, Color: 0.25, FullColor: 0.50},
-			"Letter":   {BW: 0.05, Color: 0.15, FullColor: 0.30},
-			"Legal":    {BW: 0.07, Color: 0.18, FullColor: 0.35},
-			"Fallback": {BW: 0.08, Color: 0.20, FullColor: 0.40},
+			"A4":     {BW: 0.05, Color: 0.15, FullColor: 0.30, PaperSheet: 0.05},
+			"Letter": {BW: 0.05, Color: 0.15, FullColor: 0.30, PaperSheet: 0.05},
 		},
 		FullColorThreshold: 0.25,
+		IsDoubleSided:      true,
 	})
 
 	result, err := quoter.Estimate(f)
@@ -60,7 +58,12 @@ func main() {
 		log.Fatalf("estimation failed: %v", err)
 	}
 
-	fmt.Println("=== Print Quote Estimate ===")
+	sideStr := "Single Sided"
+	if result.IsDoubleSided {
+		sideStr = "Double Sided"
+	}
+
+	fmt.Printf("=== Print Quote Estimate (%s) ===\n", sideStr)
 	fmt.Println()
 	fmt.Printf("%-12s  %5s  %7s  %10s\n", "Page Size", "BW", "Color", "Full Color")
 	fmt.Println("-------------------------------------------")
@@ -94,13 +97,11 @@ func main() {
 
 	quoter := printquote.NewQuoter(printquote.QuoteConfig{
 		PricesPerPage: map[string]printquote.SizePricesByColor{
-			"A4":       {BW: 0.05, Color: 0.15, FullColor: 0.30},
-			"A3":       {BW: 0.10, Color: 0.25, FullColor: 0.50},
-			"Letter":   {BW: 0.05, Color: 0.15, FullColor: 0.30},
-			"Legal":    {BW: 0.07, Color: 0.18, FullColor: 0.35},
-			"Fallback": {BW: 0.08, Color: 0.20, FullColor: 0.40},
+			"A4":     {BW: 0.05, Color: 0.15, FullColor: 0.30, PaperSheet: 0.05},
+			"Letter": {BW: 0.05, Color: 0.15, FullColor: 0.30, PaperSheet: 0.05},
 		},
 		FullColorThreshold: 0.25,
+		IsDoubleSided:      true,
 	})
 
 	result, err := quoter.EstimateWithWorkers(f, 10)
@@ -108,7 +109,12 @@ func main() {
 		log.Fatalf("estimation failed: %v", err)
 	}
 
-	fmt.Println("=== Print Quote Estimate ===")
+	sideStr := "Single Sided"
+	if result.IsDoubleSided {
+		sideStr = "Double Sided"
+	}
+
+	fmt.Printf("=== Print Quote Estimate (%s) ===\n", sideStr)
 	fmt.Println()
 	fmt.Printf("%-12s  %5s  %7s  %10s\n", "Page Size", "BW", "Color", "Full Color")
 	fmt.Println("-------------------------------------------")
@@ -123,11 +129,11 @@ func main() {
 Both examples should print something like:
 
 ```
-=== Print Quote Estimate ===
+=== Print Quote Estimate (Double Sided) ===
 
 Page Size        BW    Color  Full Color
 -------------------------------------------
 Letter           46       81           3
 -------------------------------------------
-Total Price: $15.35
+Total Price: $18.60
 ```

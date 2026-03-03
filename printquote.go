@@ -71,13 +71,17 @@ func RemovePaperStandard(name string) {
 type QuoteConfig struct {
 	PricesPerPage      map[string]SizePricesByColor // Key is "A4", "Legal", etc. Make sure to add a "Fallback" key for unknown sizes; otherwise, unknown sizes will be unsupported and will return an error
 	FullColorThreshold float64                      // Percentage of color pixels to consider the page "Full color" (e.g., 0.25 for 25%)
+	IsDoubleSided      bool                         // When true, two printed sides share one physical sheet
 }
 
-// SizePricesByColor holds the price per color category
+// SizePricesByColor holds the price per color category.
+// PaperSheet is the cost of one physical sheet.
+// BW, Color and FullColor are the costs per printed side.
 type SizePricesByColor struct {
-	BW        float64
-	Color     float64
-	FullColor float64
+	PaperSheet float64
+	BW         float64
+	Color      float64
+	FullColor  float64
 }
 
 // SizeQuantitiesByColor holds the quantity per color category
@@ -89,8 +93,9 @@ type SizeQuantitiesByColor struct {
 
 // QuoteResult holds the result of the quote
 type QuoteResult struct {
-	Pages      map[string]SizeQuantitiesByColor // Key is "A4", "Legal", etc.
-	TotalPrice float64
+	Pages         map[string]SizeQuantitiesByColor // Key is "A4", "Legal", etc.
+	IsDoubleSided bool
+	TotalPrice    float64
 }
 
 // Quoter holds the configuration and provides methods to calculate the quote
@@ -240,10 +245,26 @@ func (q *Quoter) EstimateWithWorkers(r io.ReadSeeker, workers int) (QuoteResult,
 		if !ok {
 			prices = q.Config.PricesPerPage["Fallback"]
 		}
-		result.TotalPrice += float64(qty.BW)*prices.BW +
+
+		// Side costs (same regardless of single/double-sided).
+		sideCost := float64(qty.BW)*prices.BW +
 			float64(qty.Color)*prices.Color +
 			float64(qty.FullColor)*prices.FullColor
+
+		// Sheet cost: in double-sided mode two sides share one sheet.
+		totalSides := qty.BW + qty.Color + qty.FullColor
+		var sheets int
+		if q.Config.IsDoubleSided {
+			sheets = (totalSides + 1) / 2 // ceil(totalSides / 2)
+		} else {
+			sheets = totalSides
+		}
+		sheetCost := float64(sheets) * prices.PaperSheet
+
+		result.TotalPrice += sideCost + sheetCost
 	}
+
+	result.IsDoubleSided = q.Config.IsDoubleSided
 
 	return result, nil
 }
