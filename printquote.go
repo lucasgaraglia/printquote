@@ -11,9 +11,25 @@ import (
 )
 
 const (
-	PAGE_SIZE_TOLERANCE_MM     = 6
 	PS_TO_MM_CONVERSION_FACTOR = 0.352778
 )
+
+var (
+	// PAGE_SIZE_TOLERANCE_MM is the tolerance for page size matching.
+	// Defaults to 6.0 mm.
+	PAGE_SIZE_TOLERANCE_MM = 6.0
+)
+
+// SetPageSizeToleranceMM sets the tolerance for page size matching.
+// Defaults to 6.0 mm.
+func SetPageSizeToleranceMM(tolerance float64) {
+	PAGE_SIZE_TOLERANCE_MM = tolerance
+}
+
+// GetPageSizeToleranceMM returns the current tolerance for page size matching.
+func GetPageSizeToleranceMM() float64 {
+	return PAGE_SIZE_TOLERANCE_MM
+}
 
 // StandardSize represents a standard paper size.
 type StandardSize struct {
