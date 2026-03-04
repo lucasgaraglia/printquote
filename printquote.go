@@ -24,17 +24,43 @@ type StandardSize struct {
 
 // paperStandards holds the standard paper sizes.
 var paperStandards = []StandardSize{
+	// --- ISO 216 Series A (Global Standard) ---
 	{"A0", 841, 1189},
 	{"A1", 594, 841},
 	{"A2", 420, 594},
 	{"A3", 297, 420},
-	{"A4", 210, 297},
-	{"A5", 148, 210},
+	{"A4", 210, 297}, // Standard for most documents, theses, and reports
+	{"A5", 148, 210}, // Common for small notebooks and booklets
 	{"A6", 105, 148},
+
+	// --- ISO 216 Series B (Books & Envelopes) ---
+	{"B5", 176, 250}, // Common for textbooks and manuals
+	{"B6", 125, 176}, // Common for smaller paperback books
+
+	// --- North American Standards ---
 	{"Letter", 215.9, 279.4},
 	{"Legal", 215.9, 355.6},
-	{"Legal AR", 216, 330},
-	{"Tabloid", 279.4, 431.8},
+	{"Legal AR", 216, 330},    // "Oficio" standard in Argentina/Latin America
+	{"Tabloid", 279.4, 431.8}, // Ledger/Tabloid size
+	{"Executive", 184.1, 266.7},
+
+	// --- Trade Paperback & Publishing Sizes (US/UK Standards) ---
+	{"Pocket Book", 107.9, 174.6},       // 4.25 x 6.87 in (Mass market paperback)
+	{"Digest", 139.7, 215.9},            // 5.5 x 8.5 in (Standard US trade size)
+	{"US Trade", 152.4, 228.6},          // 6 x 9 in (Very common for non-fiction/novels)
+	{"Trade Paperback", 181.6, 228.6},   // 7.15 x 9.0 in (As requested)
+	{"Composition", 177.8, 235.0},       // 7.0 x 9.25 in (Standard Composition)
+	{"Composition Large", 190.5, 235.0}, // 7.5 x 9.25 in (Extended Composition)
+	{"Crown Quarto", 189, 246},          // 7.44 x 9.68 in (Common academic/textbook)
+
+	// --- Journals and Notebooks ---
+	{"Small Journal", 127, 203.2},    // 5 x 8 in
+	{"Medium Journal", 152.4, 203.2}, // 6 x 8 in
+	{"Large Journal", 203.2, 254},    // 8 x 10 in (Common for photo books/workbooks)
+
+	// --- Professional & Technical ---
+	{"Square Small", 215.9, 215.9}, // 8.5 x 8.5 in (Children's books/Art)
+	{"Quarto", 203.2, 254},         // 8 x 10 in (Academic/Old journals)
 }
 
 // GetPaperStandards returns the list of standard paper sizes.
