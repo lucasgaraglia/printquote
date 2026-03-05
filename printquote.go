@@ -112,16 +112,19 @@ func RemovePaperStandard(name string) {
 // QuoteConfig holds the price per page type
 type QuoteConfig struct {
 	PricesPerPage      map[string]SizePricesByColor // Key is "A4", "Legal", etc. Make sure to add a "Fallback" key for unknown sizes; otherwise, unknown sizes will be unsupported and will return an error
+	ColorThreshold     float64                      // Minimum percentage of color pixels to consider the page "Color" (not B&W) (e.g., 0.05 for 5%)
 	FullColorThreshold float64                      // Percentage of color pixels to consider the page "Full color" (e.g., 0.25 for 25%)
+	FullBlackThreshold float64                      // Minimum percentage of non-white pixels to classify a B&W page as "Full black" (high ink coverage) (e.g., 0.3 for 30%)
 	IsDoubleSided      bool                         // When true, two printed sides share one physical sheet
 }
 
 // SizePricesByColor holds the price per color category.
 // PaperSheet is the cost of one physical sheet.
-// BW, Color and FullColor are the costs per printed side.
+// BW, FullBlack, Color and FullColor are the costs per printed side.
 type SizePricesByColor struct {
 	PaperSheet float64
 	BW         float64
+	FullBlack  float64
 	Color      float64
 	FullColor  float64
 }
@@ -129,6 +132,7 @@ type SizePricesByColor struct {
 // SizeQuantitiesByColor holds the quantity per color category
 type SizeQuantitiesByColor struct {
 	BW        int
+	FullBlack int
 	Color     int
 	FullColor int
 }
@@ -244,12 +248,14 @@ func (q *Quoter) EstimateWithWorkers(r io.ReadSeeker, workers int) (QuoteResult,
 				colorRatio := calculateColorRatio(img)
 				var kind string
 				switch {
-				case colorRatio == 0:
-					kind = "bw"
-				case colorRatio > q.Config.FullColorThreshold:
+				case colorRatio >= q.Config.ColorThreshold && colorRatio > q.Config.FullColorThreshold:
 					kind = "fullcolor"
-				default:
+				case colorRatio >= q.Config.ColorThreshold:
 					kind = "color"
+				case calculateBlackRatio(img) >= q.Config.FullBlackThreshold:
+					kind = "fullblack"
+				default:
+					kind = "bw"
 				}
 				results <- pageResult{sizeName: pageSize.Name, kind: kind}
 			}
@@ -272,6 +278,8 @@ func (q *Quoter) EstimateWithWorkers(r io.ReadSeeker, workers int) (QuoteResult,
 		switch pr.kind {
 		case "bw":
 			entry.BW++
+		case "fullblack":
+			entry.FullBlack++
 		case "fullcolor":
 			entry.FullColor++
 		default:
@@ -290,11 +298,12 @@ func (q *Quoter) EstimateWithWorkers(r io.ReadSeeker, workers int) (QuoteResult,
 
 		// Side costs (same regardless of single/double-sided).
 		sideCost := float64(qty.BW)*prices.BW +
+			float64(qty.FullBlack)*prices.FullBlack +
 			float64(qty.Color)*prices.Color +
 			float64(qty.FullColor)*prices.FullColor
 
 		// Sheet cost: in double-sided mode two sides share one sheet.
-		totalSides := qty.BW + qty.Color + qty.FullColor
+		totalSides := qty.BW + qty.FullBlack + qty.Color + qty.FullColor
 		var sheets int
 		if q.Config.IsDoubleSided {
 			sheets = (totalSides + 1) / 2 // ceil(totalSides / 2)
@@ -307,6 +316,7 @@ func (q *Quoter) EstimateWithWorkers(r io.ReadSeeker, workers int) (QuoteResult,
 	}
 
 	result.IsDoubleSided = q.Config.IsDoubleSided
+	result.TotalPrice = math.Round(result.TotalPrice*1000) / 1000
 
 	return result, nil
 }
@@ -349,6 +359,30 @@ func calculateColorRatio(img image.Image) float64 {
 		}
 	}
 	return float64(colorPixels) / float64(totalPixels)
+}
+
+// calculateBlackRatio returns the percentage of non-white (ink-covered) pixels (0.0 to 1.0).
+// A pixel is considered non-white when its average channel value (in 16-bit space) is below 90% of maximum.
+// This is used to detect high ink-coverage on achromatic (B&W) pages.
+func calculateBlackRatio(img image.Image) float64 {
+	bounds := img.Bounds()
+	totalPixels := 0
+	darkPixels := 0
+
+	const whiteThreshold = 0xffff * 9 / 10 // ~90% of max brightness
+
+	// Sample every 10th pixel for performance
+	for y := bounds.Min.Y; y < bounds.Max.Y; y += 10 {
+		for x := bounds.Min.X; x < bounds.Max.X; x += 10 {
+			totalPixels++
+			r, g, b, _ := img.At(x, y).RGBA()
+			avg := (r + g + b) / 3
+			if avg < whiteThreshold {
+				darkPixels++
+			}
+		}
+	}
+	return float64(darkPixels) / float64(totalPixels)
 }
 
 func diff(a, b uint32) uint32 {

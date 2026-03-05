@@ -227,6 +227,42 @@ func TestCalculateColorRatio_BetweenZeroAndOne(t *testing.T) {
 	}
 }
 
+// ─── calculateBlackRatio ─────────────────────────────────────────────────────
+
+func TestCalculateBlackRatio_PureWhite(t *testing.T) {
+	img := newSolidImage(100, 100, color.White)
+	ratio := calculateBlackRatio(img)
+	if ratio != 0 {
+		t.Errorf("expected 0 black ratio for white image, got %v", ratio)
+	}
+}
+
+func TestCalculateBlackRatio_PureBlack(t *testing.T) {
+	img := newSolidImage(100, 100, color.Black)
+	ratio := calculateBlackRatio(img)
+	if ratio != 1.0 {
+		t.Errorf("expected black ratio 1.0 for pure-black image, got %v", ratio)
+	}
+}
+
+func TestCalculateBlackRatio_BetweenZeroAndOne(t *testing.T) {
+	// Half white, half black → ratio should be ~0.5
+	img := image.NewRGBA(image.Rect(0, 0, 100, 100))
+	for y := 0; y < 100; y++ {
+		for x := 0; x < 100; x++ {
+			if x < 50 {
+				img.Set(x, y, color.White)
+			} else {
+				img.Set(x, y, color.Black)
+			}
+		}
+	}
+	ratio := calculateBlackRatio(img)
+	if ratio <= 0 || ratio >= 1 {
+		t.Errorf("expected ratio between 0 and 1 for half-black image, got %v", ratio)
+	}
+}
+
 // ─── diff (unexported) ──────────────────────────────────────────────────────
 
 func TestDiff_AGreaterThanB(t *testing.T) {
@@ -250,13 +286,19 @@ func TestDiff_Equal(t *testing.T) {
 // ─── NewQuoter ──────────────────────────────────────────────────────────────
 
 func TestNewQuoter_StoresConfig(t *testing.T) {
-	cfg := QuoteConfig{FullColorThreshold: 0.5}
+	cfg := QuoteConfig{ColorThreshold: 0.1, FullColorThreshold: 0.5, FullBlackThreshold: 0.3}
 	q := NewQuoter(cfg)
 	if q == nil {
 		t.Fatal("NewQuoter returned nil")
 	}
+	if q.Config.ColorThreshold != 0.1 {
+		t.Errorf("ColorThreshold not stored: got %v, want 0.1", q.Config.ColorThreshold)
+	}
 	if q.Config.FullColorThreshold != 0.5 {
-		t.Errorf("Config not stored: got %v, want 0.5", q.Config.FullColorThreshold)
+		t.Errorf("FullColorThreshold not stored: got %v, want 0.5", q.Config.FullColorThreshold)
+	}
+	if q.Config.FullBlackThreshold != 0.3 {
+		t.Errorf("FullBlackThreshold not stored: got %v, want 0.3", q.Config.FullBlackThreshold)
 	}
 }
 
@@ -334,13 +376,15 @@ func TestEstimate_BW_PDF(t *testing.T) {
 
 	quoter := NewQuoter(QuoteConfig{
 		PricesPerPage: map[string]SizePricesByColor{
-			"A4":       {BW: 0.05, Color: 0.15, FullColor: 0.30},
-			"A3":       {BW: 0.10, Color: 0.25, FullColor: 0.50},
-			"Letter":   {BW: 0.05, Color: 0.15, FullColor: 0.30},
-			"Legal":    {BW: 0.07, Color: 0.18, FullColor: 0.35},
-			"Fallback": {BW: 0.08, Color: 0.20, FullColor: 0.40},
+			"A4":       {BW: 0.05, FullBlack: 0.08, Color: 0.15, FullColor: 0.30},
+			"A3":       {BW: 0.10, FullBlack: 0.15, Color: 0.25, FullColor: 0.50},
+			"Letter":   {BW: 0.05, FullBlack: 0.08, Color: 0.15, FullColor: 0.30},
+			"Legal":    {BW: 0.07, FullBlack: 0.10, Color: 0.18, FullColor: 0.35},
+			"Fallback": {BW: 0.08, FullBlack: 0.12, Color: 0.20, FullColor: 0.40},
 		},
+		ColorThreshold:     0.05,
 		FullColorThreshold: 0.25,
+		FullBlackThreshold: 0.3,
 	})
 
 	result, err := quoter.Estimate(f)
@@ -369,13 +413,15 @@ func TestEstimate_BW_Color_FullColor_PDF(t *testing.T) {
 
 	quoter := NewQuoter(QuoteConfig{
 		PricesPerPage: map[string]SizePricesByColor{
-			"A4":       {BW: 0.05, Color: 0.15, FullColor: 0.30},
-			"A3":       {BW: 0.10, Color: 0.25, FullColor: 0.50},
-			"Letter":   {BW: 0.05, Color: 0.15, FullColor: 0.32},
-			"Legal":    {BW: 0.07, Color: 0.18, FullColor: 0.35},
-			"Fallback": {BW: 0.08, Color: 0.20, FullColor: 0.40},
+			"A4":       {BW: 0.05, FullBlack: 0.08, Color: 0.15, FullColor: 0.30},
+			"A3":       {BW: 0.10, FullBlack: 0.15, Color: 0.25, FullColor: 0.50},
+			"Letter":   {BW: 0.05, FullBlack: 0.08, Color: 0.15, FullColor: 0.32},
+			"Legal":    {BW: 0.07, FullBlack: 0.10, Color: 0.18, FullColor: 0.35},
+			"Fallback": {BW: 0.08, FullBlack: 0.12, Color: 0.20, FullColor: 0.40},
 		},
+		ColorThreshold:     0.05,
 		FullColorThreshold: 0.25,
+		FullBlackThreshold: 0.3,
 	})
 
 	result, err := quoter.Estimate(f)
@@ -383,15 +429,16 @@ func TestEstimate_BW_Color_FullColor_PDF(t *testing.T) {
 		log.Fatalf("estimation failed: %v", err)
 	}
 
-	expected := QuoteResult{
-		Pages: map[string]SizeQuantitiesByColor{
-			"Letter": {BW: 46, Color: 81, FullColor: 3},
-		},
-		TotalPrice: 0.05*46 + 0.15*81 + 0.32*3,
+	expectedPages := map[string]SizeQuantitiesByColor{
+		"Letter": {BW: 69, FullBlack: 57, Color: 1, FullColor: 3},
 	}
+	expectedPrice := 0.05*69 + 0.08*57 + 0.15*1 + 0.32*3
 
-	if !reflect.DeepEqual(result, expected) {
-		t.Errorf("expected %v, got %v", expected, result)
+	if !reflect.DeepEqual(result.Pages, expectedPages) {
+		t.Errorf("pages mismatch: expected %v, got %v", expectedPages, result.Pages)
+	}
+	if math.Abs(result.TotalPrice-expectedPrice) > 1e-9 {
+		t.Errorf("price mismatch: expected %v, got %v", expectedPrice, result.TotalPrice)
 	}
 }
 
@@ -404,13 +451,15 @@ func TestEstimateWithWorkers_BW_DoubleSided_PDF(t *testing.T) {
 
 	quoter := NewQuoter(QuoteConfig{
 		PricesPerPage: map[string]SizePricesByColor{
-			"A4":       {BW: 0.05, Color: 0.15, FullColor: 0.30, PaperSheet: 0.05},
-			"A3":       {BW: 0.10, Color: 0.25, FullColor: 0.50, PaperSheet: 0.10},
-			"Letter":   {BW: 0.05, Color: 0.15, FullColor: 0.30, PaperSheet: 0.05},
-			"Legal":    {BW: 0.07, Color: 0.18, FullColor: 0.35, PaperSheet: 0.07},
-			"Fallback": {BW: 0.08, Color: 0.20, FullColor: 0.40, PaperSheet: 0.08},
+			"A4":       {BW: 0.05, FullBlack: 0.08, Color: 0.15, FullColor: 0.30, PaperSheet: 0.05},
+			"A3":       {BW: 0.10, FullBlack: 0.15, Color: 0.25, FullColor: 0.50, PaperSheet: 0.10},
+			"Letter":   {BW: 0.05, FullBlack: 0.08, Color: 0.15, FullColor: 0.30, PaperSheet: 0.05},
+			"Legal":    {BW: 0.07, FullBlack: 0.10, Color: 0.18, FullColor: 0.35, PaperSheet: 0.07},
+			"Fallback": {BW: 0.08, FullBlack: 0.12, Color: 0.20, FullColor: 0.40, PaperSheet: 0.08},
 		},
+		ColorThreshold:     0.05,
 		FullColorThreshold: 0.25,
+		FullBlackThreshold: 0.3,
 		IsDoubleSided:      true,
 	})
 
@@ -441,13 +490,15 @@ func TestEstimateWithWorkers_BW_Color_FullColor_PDF(t *testing.T) {
 
 	quoter := NewQuoter(QuoteConfig{
 		PricesPerPage: map[string]SizePricesByColor{
-			"A4":       {BW: 0.05, Color: 0.15, FullColor: 0.30, PaperSheet: 0.05},
-			"A3":       {BW: 0.10, Color: 0.25, FullColor: 0.50, PaperSheet: 0.10},
-			"Letter":   {BW: 0.05, Color: 0.15, FullColor: 0.32, PaperSheet: 0.05},
-			"Legal":    {BW: 0.07, Color: 0.18, FullColor: 0.35, PaperSheet: 0.07},
-			"Fallback": {BW: 0.08, Color: 0.20, FullColor: 0.40, PaperSheet: 0.08},
+			"A4":       {BW: 0.05, FullBlack: 0.08, Color: 0.15, FullColor: 0.30, PaperSheet: 0.05},
+			"A3":       {BW: 0.10, FullBlack: 0.15, Color: 0.25, FullColor: 0.50, PaperSheet: 0.10},
+			"Letter":   {BW: 0.05, FullBlack: 0.08, Color: 0.15, FullColor: 0.32, PaperSheet: 0.05},
+			"Legal":    {BW: 0.07, FullBlack: 0.10, Color: 0.18, FullColor: 0.35, PaperSheet: 0.07},
+			"Fallback": {BW: 0.08, FullBlack: 0.12, Color: 0.20, FullColor: 0.40, PaperSheet: 0.08},
 		},
+		ColorThreshold:     0.05,
 		FullColorThreshold: 0.25,
+		FullBlackThreshold: 0.3,
 		IsDoubleSided:      false,
 	})
 
@@ -456,14 +507,15 @@ func TestEstimateWithWorkers_BW_Color_FullColor_PDF(t *testing.T) {
 		log.Fatalf("estimation failed: %v", err)
 	}
 
-	expected := QuoteResult{
-		Pages: map[string]SizeQuantitiesByColor{
-			"Letter": {BW: 46, Color: 81, FullColor: 3},
-		},
-		TotalPrice: 0.05*46 + 0.15*81 + 0.32*3 + 0.05*(46+81+3),
+	expectedPages := map[string]SizeQuantitiesByColor{
+		"Letter": {BW: 69, FullBlack: 57, Color: 1, FullColor: 3},
 	}
+	expectedPrice := 0.05*69 + 0.08*57 + 0.15*1 + 0.32*3 + 0.05*(69+57+1+3)
 
-	if !reflect.DeepEqual(result, expected) {
-		t.Errorf("expected %v, got %v", expected, result)
+	if !reflect.DeepEqual(result.Pages, expectedPages) {
+		t.Errorf("pages mismatch: expected %v, got %v", expectedPages, result.Pages)
+	}
+	if math.Abs(result.TotalPrice-expectedPrice) > 1e-9 {
+		t.Errorf("price mismatch: expected %v, got %v", expectedPrice, result.TotalPrice)
 	}
 }
