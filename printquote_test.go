@@ -481,6 +481,56 @@ func TestEstimateWithWorkers_BW_DoubleSided_PDF(t *testing.T) {
 	}
 }
 
+// TestEstimate_BWQuote verifies that when BWQuote is enabled, pages that would
+// normally be classified as Color are reclassified as BW, and pages that would
+// be FullColor are reclassified as FullBlack.
+//
+// The test uses the same Pragmatic_systemd.pdf file which naturally contains a
+// mix of BW, FullBlack, Color, and FullColor pages (Letter size).
+// Without BWQuote: {BW:69, FullBlack:57, Color:1, FullColor:3}.
+// With    BWQuote: {BW:70, FullBlack:60, Color:0, FullColor:0}.
+func TestEstimate_BWQuote(t *testing.T) {
+	f, err := os.Open("test_files/Pragmatic_systemd.pdf")
+	if err != nil {
+		log.Fatalf("failed to open PDF: %v", err)
+	}
+	defer f.Close()
+
+	quoter := NewQuoter(QuoteConfig{
+		PricesPerPage: map[string]SizePricesByColor{
+			"A4":       {BW: 0.05, FullBlack: 0.08, Color: 0.15, FullColor: 0.30},
+			"A3":       {BW: 0.10, FullBlack: 0.15, Color: 0.25, FullColor: 0.50},
+			"Letter":   {BW: 0.05, FullBlack: 0.08, Color: 0.15, FullColor: 0.32},
+			"Legal":    {BW: 0.07, FullBlack: 0.10, Color: 0.18, FullColor: 0.35},
+			"Fallback": {BW: 0.08, FullBlack: 0.12, Color: 0.20, FullColor: 0.40},
+		},
+		ColorThreshold:     0.05,
+		FullColorThreshold: 0.25,
+		FullBlackThreshold: 0.3,
+		// BWQuote: Color pages → BW, FullColor pages → FullBlack
+		BWQuote: true,
+	})
+
+	result, err := quoter.Estimate(f)
+	if err != nil {
+		log.Fatalf("estimation failed: %v", err)
+	}
+
+	// Color (1) → BW, FullColor (3) → FullBlack.
+	// Expected: BW = 69+1 = 70, FullBlack = 57+3 = 60, Color = 0, FullColor = 0.
+	expectedPages := map[string]SizeQuantitiesByColor{
+		"Letter": {BW: 70, FullBlack: 60, Color: 0, FullColor: 0},
+	}
+	expectedPrice := 0.05*70 + 0.08*60
+
+	if !reflect.DeepEqual(result.Pages, expectedPages) {
+		t.Errorf("pages mismatch: expected %v, got %v", expectedPages, result.Pages)
+	}
+	if math.Abs(result.TotalPrice-expectedPrice) > 1e-9 {
+		t.Errorf("price mismatch: expected %v, got %v", expectedPrice, result.TotalPrice)
+	}
+}
+
 func TestEstimateWithWorkers_BW_Color_FullColor_PDF(t *testing.T) {
 	f, err := os.Open("test_files/Pragmatic_systemd.pdf")
 	if err != nil {

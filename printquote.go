@@ -116,6 +116,7 @@ type QuoteConfig struct {
 	FullColorThreshold float64                      // Percentage of color pixels to consider the page "Full color" (e.g., 0.25 for 25%)
 	FullBlackThreshold float64                      // Minimum percentage of non-white pixels to classify a B&W page as "Full black" (high ink coverage) (e.g., 0.3 for 30%)
 	IsDoubleSided      bool                         // When true, two printed sides share one physical sheet
+	BWQuote            bool                         // When true, the entire document is treated as black-and-white: pages that would be classified as "Color" become "BW", and pages that would be "FullColor" become "FullBlack"
 }
 
 // SizePricesByColor holds the price per color category.
@@ -156,6 +157,7 @@ func NewQuoter(config QuoteConfig) *Quoter {
 
 // Estimate receives any Go file-like object or bytes and returns the quote.
 // It is equivalent to EstimateWithWorkers(r, 1).
+// The BWQuote flag is read from the Quoter's Config.
 func (q *Quoter) Estimate(r io.ReadSeeker) (QuoteResult, error) {
 	return q.EstimateWithWorkers(r, 1)
 }
@@ -249,9 +251,21 @@ func (q *Quoter) EstimateWithWorkers(r io.ReadSeeker, workers int) (QuoteResult,
 				var kind string
 				switch {
 				case colorRatio >= q.Config.ColorThreshold && colorRatio > q.Config.FullColorThreshold:
-					kind = "fullcolor"
+					// Page has heavy color content.
+					// In BWQuote mode, downgrade to FullBlack (high-ink B&W equivalent).
+					if q.Config.BWQuote {
+						kind = "fullblack"
+					} else {
+						kind = "fullcolor"
+					}
 				case colorRatio >= q.Config.ColorThreshold:
-					kind = "color"
+					// Page has some color content.
+					// In BWQuote mode, print as plain B&W.
+					if q.Config.BWQuote {
+						kind = "bw"
+					} else {
+						kind = "color"
+					}
 				case calculateBlackRatio(img) >= q.Config.FullBlackThreshold:
 					kind = "fullblack"
 				default:
